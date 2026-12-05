@@ -91,23 +91,8 @@
       src = blobURL = URL.createObjectURL(blob);
     }
     try {
-      const img = new Image();
-      if (!blobURL && /^https?:/i.test(src)) img.crossOrigin = 'anonymous';
-      img.src = src;
-      await img.decode();
-      const w = img.naturalWidth || 180, h = img.naturalHeight || 180;
       const isVector = /\.svg$/i.test(found.path || '') || /^data:image\/svg/i.test(src);
-      // Small favicons sit on a white tile with padding; large or vector icons fill the tile.
-      const box = isVector || Math.min(w, h) >= 120 ? 180 : 124;
-      const s = Math.min(box / w, box / h);
-      const c = document.createElement('canvas');
-      c.width = c.height = 180;
-      const g = c.getContext('2d');
-      g.fillStyle = '#ffffff';
-      g.fillRect(0, 0, 180, 180);
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(img, (180 - w * s) / 2, (180 - h * s) / 2, w * s, h * s);
-      return c.toDataURL('image/png');
+      return (await LocalPWA.drawIcon(src, isVector)).toDataURL('image/png');
     } catch (err) {
       console.warn('Favicon unusable, using generated icon', err);
       return null;

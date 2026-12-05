@@ -251,6 +251,44 @@
     return fb && has(fb) ? { path: fb } : null;
   }
 
+  /**
+   * Draws an icon image onto a 180px canvas for the Home Screen (browser only).
+   * Large or vector icons fill the tile; small favicons sit centred with padding.
+   * Transparent areas take the icon's own edge colour when its edges are one solid colour
+   * (so a rounded-square logo doesn't get white corners), otherwise white, because iOS
+   * shows transparency on Home Screen icons as black. The same code runs in the app's preview.
+   */
+  async function drawIcon(src, isVector) {
+    const img = new Image();
+    if (/^https?:/i.test(src)) img.crossOrigin = 'anonymous';
+    img.src = src;
+    await img.decode();
+    const w = img.naturalWidth || 180, h = img.naturalHeight || 180;
+    const full = isVector || Math.min(w, h) >= 120;
+    const box = full ? 180 : 124;
+    const s = Math.min(box / w, box / h);
+    const c = document.createElement('canvas');
+    c.width = c.height = 180;
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, (180 - w * s) / 2, (180 - h * s) / 2, w * s, h * s);
+    let fill = '#ffffff';
+    if (full) {
+      try {
+        const px = (x, y) => g.getImageData(x, y, 1, 1).data;
+        const pts = [px(90, 3), px(90, 176), px(3, 90), px(176, 90)];
+        const [r, gr, b] = pts[0];
+        if (pts.every((p) => p[3] > 200 && Math.abs(p[0] - r) + Math.abs(p[1] - gr) + Math.abs(p[2] - b) < 60)) {
+          fill = `rgb(${r},${gr},${b})`;
+        }
+      } catch (_) { /* pixels unreadable (cross-origin): keep white */ }
+    }
+    g.globalCompositeOperation = 'destination-over';
+    g.fillStyle = fill;
+    g.fillRect(0, 0, 180, 180);
+    return c;
+  }
+
   function appURL(shellBase, payload) {
     const base = new URL(shellBase.endsWith('/') ? shellBase : shellBase + '/');
     base.hash = '';
@@ -260,6 +298,6 @@
 
   g.LocalPWA = {
     encodeBundle, decodeBundle, bundleId, buildBundle, pickEntry, unzip, appURL, mimeFor, b64ToBytes, bytesToB64,
-    cleanRef, resolvePath, findRefs, collectLinked, findIcon, findThemeColor, iconPath
+    cleanRef, resolvePath, findRefs, collectLinked, findIcon, findThemeColor, iconPath, drawIcon
   };
 })(typeof self !== 'undefined' ? self : globalThis);
