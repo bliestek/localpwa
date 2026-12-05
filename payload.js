@@ -132,10 +132,11 @@
   function cleanRef(ref) {
     if (ref == null) return null;
     ref = String(ref).trim();
-    if (!ref || ref[0] === '#' || ref[0] === '/' || SCHEME.test(ref) || /[{}<>$`]/.test(ref)) return null;
+    if (!ref || ref[0] === '#' || ref[0] === '/' || SCHEME.test(ref) || /[{}<>$`'"+\\\n]/.test(ref)) return null;
     ref = ref.split('#')[0].split('?')[0];
     try { ref = decodeURIComponent(ref); } catch (_) { /* keep as is */ }
-    return ref || null;
+    // Only things that look like a file: last part has an extension ("logo.png", not "about" or "icons/").
+    return ref && /[^/]\.[A-Za-z0-9]{1,8}$/.test(ref) ? ref : null;
   }
 
   /** Resolves ref against the folder of fromFile. Null if it climbs above the root. */
@@ -157,21 +158,32 @@
     const out = new Set();
     const add = (r) => { const c = cleanRef(r); if (c) out.add(c); };
     let m;
-    if (e === 'html' || e === 'htm' || e === 'svg') {
-      const attr = /\b(?:src|href|poster|data-src|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
-      while ((m = attr.exec(text))) add(pick(m, 1));
-      const srcset = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
-      while ((m = srcset.exec(text))) for (const c of pick(m, 1).split(',')) add(c.trim().split(/\s+/)[0]);
+    const isMarkup = e === 'html' || e === 'htm' || e === 'svg';
+    let markup = text, scripts = '';
+    if (isMarkup) {
+      // Ignore comments, and read script contents only for module imports: code that builds HTML in
+      // strings ('<img src="' + x + '">') isn't a real link.
+      markup = text.replace(/<!--[\s\S]*?-->/g, '').replace(/(<script\b[^>]*>)([\s\S]*?)<\/script>/gi, (_, open, body) => {
+        scripts += body + '\n';
+        return open + '</script>';
+      });
+      for (const tag of markup.match(/<[a-z][^>]*>/gi) || []) {
+        const attr = /\s(?:src|href|poster|data-src|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+        while ((m = attr.exec(tag))) add(pick(m, 1));
+        const srcset = /\ssrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+        while ((m = srcset.exec(tag))) for (const c of pick(m, 1).split(',')) add(c.trim().split(/\s+/)[0]);
+      }
     }
-    if (e === 'html' || e === 'htm' || e === 'css' || e === 'svg') {
+    if (isMarkup || e === 'css') {
       const url = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]+))\s*\)/gi;
-      while ((m = url.exec(text))) add(pick(m, 1));
+      while ((m = url.exec(markup))) add(pick(m, 1));
       const imp = /@import\s+(?:"([^"]*)"|'([^']*)')/gi;
-      while ((m = imp.exec(text))) add(pick(m, 1));
+      while ((m = imp.exec(markup))) add(pick(m, 1));
     }
-    if (e === 'js' || e === 'mjs' || e === 'html' || e === 'htm') {
+    const code = e === 'js' || e === 'mjs' ? text : scripts;
+    if (code) {
       const js = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}\/[^"']+)\1/g;
-      while ((m = js.exec(text))) add(m[2]);
+      while ((m = js.exec(code))) add(m[2]);
     }
     return [...out];
   }
@@ -193,7 +205,8 @@
         const q = resolvePath(p, r);
         if (!q || seen.has(q)) continue;
         seen.add(q);
-        if (has(q)) queue.push(q); else missing.add(q);
+        // Missing links to other pages aren't worth asking about; missing images, CSS, scripts are.
+        if (has(q)) queue.push(q); else if (!/\.html?$/i.test(q)) missing.add(q);
       }
     }
     return { used: [...seen].filter(has), missing: [...missing] };
