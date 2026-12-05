@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="LocalPWA">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <title>LocalPWA</title>
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
+    html, body { margin: 0; height: 100%; background: Canvas; color: CanvasText; }
+    #app { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: none; background: #fff; }
+    body.running #app { display: block; }
+    body.running #landing { display: none; }
+    #landing { max-width: 34rem; margin: 0 auto; padding: max(2rem, env(safe-area-inset-top)) 1.25rem 2rem; line-height: 1.5; }
+    #landing h1 { font-size: 1.6rem; margin: 0 0 .5rem; }
+    #status { padding: .75rem 1rem; border-radius: .75rem; background: color-mix(in srgb, CanvasText 8%, transparent); }
+    #hint { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 12px);
+      width: min(92vw, 26rem); box-sizing: border-box; display: none; gap: .75rem; align-items: center;
+      padding: .8rem 1rem; border-radius: 1rem; background: rgba(28,28,30,.92); color: #fff; font-size: .9rem;
+      box-shadow: 0 6px 24px rgba(0,0,0,.3); z-index: 10; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+    #hint.show { display: flex; }
+    #hint button { margin-left: auto; background: none; border: 0; color: #0a84ff; font: inherit; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main id="landing">
+    <h1>LocalPWA</h1>
+    <p id="status">Loading…</p>
+    <p>This page turns HTML files from your device into home screen web apps. Use the LocalPWA app or the
+       LocalPWA Safari extension to open a file; it lands here with the file packed into the link.</p>
+    <p>Nothing is uploaded. The file travels in the part of the link after <code>#</code>, which browsers never send to the server.</p>
+  </main>
+  <iframe id="app" title="App" allow="fullscreen; clipboard-read; clipboard-write; geolocation; camera; microphone"></iframe>
+  <div id="hint" role="status">
+    <span>To install: tap <b>Share</b>, then <b>Add to Home Screen</b>.</span>
+    <button type="button" id="hint-close">OK</button>
+  </div>
+  <script src="payload.js"></script>
+  <script src="shell.js"></script>
+</body>
+</html>
