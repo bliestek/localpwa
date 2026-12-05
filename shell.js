@@ -49,8 +49,48 @@
     return new URL('a/' + id + '/' + path.split('/').map(encodeURIComponent).join('/'), base).href;
   }
 
+  /** Colour behind the app = the colour at the top of the app, so any gap iOS leaves isn't white. */
+  function syncBackground() {
+    try {
+      const doc = $('app').contentDocument;
+      if (!doc || !doc.documentElement) return;
+      let el = doc.elementFromPoint(doc.documentElement.clientWidth / 2, 2);
+      for (; el; el = el.parentElement) {
+        const bg = getComputedStyle(el).backgroundColor;
+        if (bg && bg !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(bg)) {
+          document.documentElement.style.background = bg;
+          document.body.style.background = bg;
+          return;
+        }
+      }
+    } catch (_) { /* not readable yet */ }
+  }
+
+  /** After rotating, iOS reports the new size late and can leave the page scrolled: re-fit a few times. */
+  function refit() {
+    const fit = () => {
+      window.scrollTo(0, 0);
+      const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+      const f = $('app');
+      f.style.height = Math.round(h) + 'px';
+      f.style.width = window.innerWidth + 'px';
+      syncBackground();
+    };
+    fit();
+    requestAnimationFrame(fit);
+    setTimeout(fit, 250);
+    setTimeout(fit, 700);
+  }
+
   function run() {
     document.body.classList.add('running');
+    $('app').addEventListener('load', () => { syncBackground(); setTimeout(syncBackground, 500); });
+    window.addEventListener('resize', refit);
+    window.addEventListener('orientationchange', refit);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', refit);
+    if (screen.orientation) screen.orientation.addEventListener('change', refit);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refit(); });
+    refit();
     const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
     if (!standalone) {
       $('hint').classList.add('show');

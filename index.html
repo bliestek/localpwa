@@ -13,7 +13,10 @@
   <style>
     :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
     html, body { margin: 0; height: 100%; background: Canvas; color: CanvasText; }
-    #app { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: none; background: #fff; }
+    /* While an app runs, the wrapper must never scroll or show through: iOS can leave a standalone
+       web app scrolled or mis-sized after rotating, which reveals whatever is behind the app. */
+    body.running { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }
+    #app { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh; border: 0; display: none; background: transparent; }
     body.running #app { display: block; }
     body.running #landing { display: none; }
     #landing { max-width: 34rem; margin: 0 auto; padding: max(2rem, env(safe-area-inset-top)) 1.25rem 2rem; line-height: 1.5; }
