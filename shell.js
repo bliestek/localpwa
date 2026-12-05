@@ -16,7 +16,7 @@
     const { LocalPWA } = window;
     const id = await LocalPWA.bundleId(payload);
     const bundle = await LocalPWA.decodeBundle(payload);
-    applyHead(bundle);
+    await applyHead(bundle);
 
     if (!('serviceWorker' in navigator) || !('caches' in window)) {
       // Fallback: single-file render only.
@@ -64,10 +64,63 @@
     m.content = content;
   }
 
-  function applyHead(bundle) {
+  function entryText(bundle) {
+    const f = bundle.files[bundle.entry];
+    if (!f) return '';
+    return f.t != null ? f.t : new TextDecoder().decode(LocalPWA.b64ToBytes(f.b));
+  }
+
+  /** Any CSS colour -> #rrggbb, or null. */
+  function toHex(color) {
+    if (!color) return null;
+    const g = document.createElement('canvas').getContext('2d');
+    g.fillStyle = '#010203';
+    g.fillStyle = color;
+    const v = g.fillStyle;
+    return /^#[0-9a-f]{6}$/i.test(v) && (v !== '#010203' || /^#010203$/i.test(color)) ? v : null;
+  }
+
+  /** Turns the page's own favicon / apple-touch-icon into a 180px PNG. */
+  async function faviconIcon(bundle, html) {
+    const found = LocalPWA.iconPath(html, bundle.entry, (p) => p in bundle.files);
+    if (!found) return null;
+    let src = found.url, blobURL = null;
+    if (found.path) {
+      const f = bundle.files[found.path];
+      const blob = new Blob([f.t != null ? f.t : LocalPWA.b64ToBytes(f.b)], { type: LocalPWA.mimeFor(found.path) });
+      src = blobURL = URL.createObjectURL(blob);
+    }
+    try {
+      const img = new Image();
+      if (!blobURL && /^https?:/i.test(src)) img.crossOrigin = 'anonymous';
+      img.src = src;
+      await img.decode();
+      const w = img.naturalWidth || 180, h = img.naturalHeight || 180;
+      const isVector = /\.svg$/i.test(found.path || '') || /^data:image\/svg/i.test(src);
+      // Small favicons sit on a white tile with padding; large or vector icons fill the tile.
+      const box = isVector || Math.min(w, h) >= 120 ? 180 : 124;
+      const s = Math.min(box / w, box / h);
+      const c = document.createElement('canvas');
+      c.width = c.height = 180;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 180, 180);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, (180 - w * s) / 2, (180 - h * s) / 2, w * s, h * s);
+      return c.toDataURL('image/png');
+    } catch (err) {
+      console.warn('Favicon unusable, using generated icon', err);
+      return null;
+    } finally {
+      if (blobURL) URL.revokeObjectURL(blobURL);
+    }
+  }
+
+  async function applyHead(bundle) {
     const name = String(bundle.name || 'Web App').slice(0, 60);
-    const theme = /^#[0-9a-f]{6}$/i.test(bundle.theme || '') ? bundle.theme : '#1c1c1e';
-    const icon = bundle.icon || generateIcon(name, theme);
+    const html = entryText(bundle);
+    const theme = toHex(bundle.theme) || toHex(LocalPWA.findThemeColor(html)) || '#1c1c1e';
+    const icon = bundle.icon || (await faviconIcon(bundle, html)) || generateIcon(name, theme);
     document.title = name;
     setMeta('apple-mobile-web-app-title', name);
     setMeta('theme-color', theme);

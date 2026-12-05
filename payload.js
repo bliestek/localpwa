@@ -124,6 +124,120 @@
     return files;
   }
 
+  // ---- Linked-file discovery -------------------------------------------------
+
+  const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+  /** Returns a relative path from an attribute value, or null for links we can't bundle. */
+  function cleanRef(ref) {
+    if (ref == null) return null;
+    ref = String(ref).trim();
+    if (!ref || ref[0] === '#' || ref[0] === '/' || SCHEME.test(ref) || /[{}<>$`]/.test(ref)) return null;
+    ref = ref.split('#')[0].split('?')[0];
+    try { ref = decodeURIComponent(ref); } catch (_) { /* keep as is */ }
+    return ref || null;
+  }
+
+  /** Resolves ref against the folder of fromFile. Null if it climbs above the root. */
+  function resolvePath(fromFile, ref) {
+    const parts = fromFile.split('/');
+    parts.pop();
+    for (const seg of ref.split('/')) {
+      if (seg === '' || seg === '.') continue;
+      if (seg === '..') { if (!parts.length) return null; parts.pop(); } else parts.push(seg);
+    }
+    return parts.length ? parts.join('/') : null;
+  }
+
+  const pick = (m, from) => { for (let i = from; i < m.length; i++) if (m[i] != null) return m[i]; return null; };
+
+  /** Relative references inside an HTML, CSS, SVG or JS file. */
+  function findRefs(text, path) {
+    const e = ext(path);
+    const out = new Set();
+    const add = (r) => { const c = cleanRef(r); if (c) out.add(c); };
+    let m;
+    if (e === 'html' || e === 'htm' || e === 'svg') {
+      const attr = /\b(?:src|href|poster|data-src|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+      while ((m = attr.exec(text))) add(pick(m, 1));
+      const srcset = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+      while ((m = srcset.exec(text))) for (const c of pick(m, 1).split(',')) add(c.trim().split(/\s+/)[0]);
+    }
+    if (e === 'html' || e === 'htm' || e === 'css' || e === 'svg') {
+      const url = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]+))\s*\)/gi;
+      while ((m = url.exec(text))) add(pick(m, 1));
+      const imp = /@import\s+(?:"([^"]*)"|'([^']*)')/gi;
+      while ((m = imp.exec(text))) add(pick(m, 1));
+    }
+    if (e === 'js' || e === 'mjs' || e === 'html' || e === 'htm') {
+      const js = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}\/[^"']+)\1/g;
+      while ((m = js.exec(text))) add(m[2]);
+    }
+    return [...out];
+  }
+
+  /**
+   * Walks references from the entry file.
+   * has(path) -> bool, read(path) -> text or null (only needed for html/css/js/svg).
+   */
+  function collectLinked(entry, has, read) {
+    const seen = new Set([entry]);
+    const missing = new Set();
+    const queue = [entry];
+    while (queue.length) {
+      const p = queue.shift();
+      if (!/\.(html?|css|m?js|svg)$/i.test(p)) continue;
+      const text = read(p);
+      if (text == null) continue;
+      for (const r of findRefs(text, p)) {
+        const q = resolvePath(p, r);
+        if (!q || seen.has(q)) continue;
+        seen.add(q);
+        if (has(q)) queue.push(q); else missing.add(q);
+      }
+    }
+    return { used: [...seen].filter(has), missing: [...missing] };
+  }
+
+  function attrOf(tag, name) {
+    const m = new RegExp('\\b' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s"\'>]+))', 'i').exec(tag);
+    return m ? pick(m, 1) : '';
+  }
+
+  /** Best icon link in a page: apple-touch-icon, then SVG, then the largest size. */
+  function findIcon(html) {
+    let best = null, score = -1;
+    for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
+      const rel = attrOf(tag, 'rel').toLowerCase();
+      const href = attrOf(tag, 'href');
+      if (!href || !/\bicon\b|apple-touch-icon/.test(rel) || rel.includes('mask-icon')) continue;
+      const sizes = attrOf(tag, 'sizes');
+      const size = Math.max(0, ...(sizes.match(/\d+/g) || []).map(Number));
+      const s = (rel.includes('apple-touch-icon') ? 10000 : 0) +
+        (/\.svg$/i.test(href.split('?')[0]) || sizes === 'any' ? 5000 : 0) + size;
+      if (s > score) { score = s; best = href; }
+    }
+    return best;
+  }
+
+  function findThemeColor(html) {
+    for (const tag of html.match(/<meta\b[^>]*>/gi) || []) {
+      if (attrOf(tag, 'name').toLowerCase() === 'theme-color' && !/\bmedia\s*=/i.test(tag)) return attrOf(tag, 'content') || null;
+    }
+    return null;
+  }
+
+  /** Path of the page's icon inside the bundle (falls back to favicon.ico next to the page). */
+  function iconPath(html, entry, has) {
+    const href = findIcon(html);
+    const c = cleanRef(href);
+    const p = c && resolvePath(entry, c);
+    if (p && has(p)) return { path: p };
+    if (href && /^(data:image\/|https?:)/i.test(href)) return { url: href };
+    const fb = resolvePath(entry, 'favicon.ico');
+    return fb && has(fb) ? { path: fb } : null;
+  }
+
   function appURL(shellBase, payload) {
     const base = new URL(shellBase.endsWith('/') ? shellBase : shellBase + '/');
     base.hash = '';
@@ -131,5 +245,8 @@
     return base.href + '#app=' + payload;
   }
 
-  g.LocalPWA = { encodeBundle, decodeBundle, bundleId, buildBundle, pickEntry, unzip, appURL, mimeFor, b64ToBytes, bytesToB64 };
+  g.LocalPWA = {
+    encodeBundle, decodeBundle, bundleId, buildBundle, pickEntry, unzip, appURL, mimeFor, b64ToBytes, bytesToB64,
+    cleanRef, resolvePath, findRefs, collectLinked, findIcon, findThemeColor, iconPath
+  };
 })(typeof self !== 'undefined' ? self : globalThis);
