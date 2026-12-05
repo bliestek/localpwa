@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <!-- Full-screen in every orientation; shell.js paints the strip behind the clock itself. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="LocalPWA">
   <meta name="theme-color" content="#ffffff">
   <link rel="apple-touch-icon" href="icon-180.png">
@@ -13,10 +14,18 @@
   <style>
     :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
     html, body { margin: 0; height: 100%; background: Canvas; color: CanvasText; }
-    /* While an app runs, the wrapper must never scroll or show through: iOS can leave a standalone
-       web app scrolled or mis-sized after rotating, which reveals whatever is behind the app. */
-    body.running { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }
-    #app { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh; border: 0; display: none; background: transparent; }
+    /* While an app runs, the wrapper fills the screen and never scrolls. The app sits inside the
+       safe area (clear of the clock, camera cut-out and home bar). The strip behind the clock and
+       the edges take the app's own colours (set by shell.js), so nothing white shows. */
+    body.running { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; background: var(--base, #fff); }
+    #app { position: fixed; border: 0; display: none; background: transparent;
+      top: env(safe-area-inset-top, 0px); right: env(safe-area-inset-right, 0px);
+      bottom: env(safe-area-inset-bottom, 0px); left: env(safe-area-inset-left, 0px);
+      width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+      height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+    #statusbar { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px);
+      background: var(--top, #1c1c1e); display: none; z-index: 1; }
+    body.running #statusbar { display: block; }
     body.running #app { display: block; }
     body.running #landing { display: none; }
     #landing { max-width: 34rem; margin: 0 auto; padding: max(2rem, env(safe-area-inset-top)) 1.25rem 2rem; line-height: 1.5; }
@@ -38,6 +47,7 @@
        LocalPWA Safari extension to open a file; it lands here with the file packed into the link.</p>
     <p>Nothing is uploaded. The file travels in the part of the link after <code>#</code>, which browsers never send to the server.</p>
   </main>
+  <div id="statusbar"></div>
   <iframe id="app" title="App" allow="fullscreen; clipboard-read; clipboard-write; geolocation; camera; microphone"></iframe>
   <div id="hint" role="status">
     <span>To install: tap <b>Share</b>, then <b>Add to Home Screen</b>.</span>

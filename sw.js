@@ -1,5 +1,5 @@
 /* LocalPWA service worker: caches the shell, serves unpacked app files from Cache Storage. */
-const SHELL_CACHE = 'localpwa-shell-v2';
+const SHELL_CACHE = 'localpwa-shell-v3';
 const SHELL_FILES = ['./', 'index.html', 'shell.js', 'payload.js', 'icon-180.png'];
 
 self.addEventListener('install', (e) => {

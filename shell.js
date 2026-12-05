@@ -49,33 +49,38 @@
     return new URL('a/' + id + '/' + path.split('/').map(encodeURIComponent).join('/'), base).href;
   }
 
-  /** Colour behind the app = the colour at the top of the app, so any gap iOS leaves isn't white. */
-  function syncBackground() {
+  /** First solid background colour at a point in the app (walking up from the element there). */
+  function colourAt(doc, y) {
+    const solid = (c) => c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c);
+    for (let el = doc.elementFromPoint(doc.documentElement.clientWidth / 2, y); el; el = el.parentElement) {
+      const bg = getComputedStyle(el).backgroundColor;
+      if (solid(bg)) return bg;
+    }
+    for (const el of [doc.body, doc.documentElement]) {
+      const bg = el && getComputedStyle(el).backgroundColor;
+      if (solid(bg)) return bg;
+    }
+    return 'rgb(255, 255, 255)';
+  }
+
+  /** Strip behind the clock = colour at the top of the app; edges = the app's page colour. */
+  function syncColours() {
     try {
       const doc = $('app').contentDocument;
       if (!doc || !doc.documentElement) return;
-      let el = doc.elementFromPoint(doc.documentElement.clientWidth / 2, 2);
-      for (; el; el = el.parentElement) {
-        const bg = getComputedStyle(el).backgroundColor;
-        if (bg && bg !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(bg)) {
-          document.documentElement.style.background = bg;
-          document.body.style.background = bg;
-          return;
-        }
-      }
+      let top = colourAt(doc, 2);
+      const base = colourAt(doc, Math.max(2, doc.documentElement.clientHeight - 2));
+      // The clock is white in this mode, so a light top gets a dark strip to keep it readable.
+      const [r, g, b] = (top.match(/\d+(\.\d+)?/g) || [255, 255, 255]).map(Number);
+      if (0.299 * r + 0.587 * g + 0.114 * b > 170) top = '#1c1c1e';
+      document.documentElement.style.setProperty('--top', top);
+      document.documentElement.style.setProperty('--base', base);
     } catch (_) { /* not readable yet */ }
   }
 
-  /** After rotating, iOS reports the new size late and can leave the page scrolled: re-fit a few times. */
+  /** After rotating or returning to the app, undo any scroll iOS left behind and re-check colours. */
   function refit() {
-    const fit = () => {
-      window.scrollTo(0, 0);
-      const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-      const f = $('app');
-      f.style.height = Math.round(h) + 'px';
-      f.style.width = window.innerWidth + 'px';
-      syncBackground();
-    };
+    const fit = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; syncColours(); };
     fit();
     requestAnimationFrame(fit);
     setTimeout(fit, 250);
@@ -84,7 +89,7 @@
 
   function run() {
     document.body.classList.add('running');
-    $('app').addEventListener('load', () => { syncBackground(); setTimeout(syncBackground, 500); });
+    $('app').addEventListener('load', () => { syncColours(); setTimeout(syncColours, 500); setTimeout(syncColours, 1500); });
     window.addEventListener('resize', refit);
     window.addEventListener('orientationchange', refit);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', refit);
